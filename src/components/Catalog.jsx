@@ -1,40 +1,51 @@
-import { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useState } from 'react'; // Ya no necesitas useEffect
+import { useNavigate } from 'react-router-dom';
 import api from '../api/client';
 import toast from 'react-hot-toast';
+import { useProducts } from '../context/ProductContext'; // ✅ Usamos el hook
 
 export default function Catalog() {
-  const [products, setProducts] = useState([]);
-  const [categories, setCategories] = useState([]);
+  // ✅ Obtenemos los datos del contexto
+  const { activeProducts, categories, loading } = useProducts();
+  
   const [selectedCat, setSelectedCat] = useState(null);
   const navigate = useNavigate();
   
-  useEffect(() => {
-    // Carga paralela de datos
-    Promise.all([
-      api.get('/products?limit=100'),
-      api.get('/categories')
-    ]).then(([resProd, resCat]) => {
-      setProducts(resProd.data);
-      setCategories(resCat.data);
-    });
-  }, []);
-
+  // Filtrado local
   const filtered = selectedCat 
-    ? products.filter(p => p.category_id === selectedCat) 
-    : products;
+    ? activeProducts.filter(p => p.category_id === selectedCat) 
+    : activeProducts;
 
   const getImageUrl = (url) => {
     if (!url) return null;
     return url.startsWith('http') ? url : `${import.meta.env.VITE_API_URL || 'http://localhost:8000'}${url}`;
   };
 
-  const handleAddToCart = (e, product) => {
-    e.stopPropagation(); // Evita que el click se propague a la tarjeta (navegación)
+  const handleAddToCart = async (e, product) => {
+    e.stopPropagation();
     e.preventDefault();
-    // Aquí puedes integrar tu lógica de contexto/estado global del carrito más adelante
-    toast.success(`Agregado al carrito: ${product.name}`);
+
+    const userId = localStorage.getItem('user_id');
+    if (!userId) {
+      toast.error("Debes iniciar sesión para comprar");
+      navigate('/register');
+      return;
+    }
+
+    try {
+      await api.post(`/cart/${userId}/items`, {
+        product_id: product.id_key,
+        quantity: 1
+      });
+      toast.success(`Agregado al carrito: ${product.name}`);
+    } catch (error) {
+      console.error(error);
+      const msg = error.response?.data?.detail || "Error al agregar";
+      toast.error(msg);
+    }
   };
+
+  if (loading) return <div className="text-center p-10">Cargando catálogo...</div>;
 
   return (
     <div>
@@ -60,7 +71,6 @@ export default function Catalog() {
             onClick={() => navigate(`/product/${p.id_key}`)}
             className="bg-white rounded-xl shadow p-4 hover:shadow-xl transition cursor-pointer flex flex-col h-full"
           >
-            {/* Imagen del producto */}
             <div className="h-48 bg-gray-100 rounded mb-4 overflow-hidden flex items-center justify-center">
               {p.image_url ? (
                 <img 
@@ -73,18 +83,21 @@ export default function Catalog() {
               )}
             </div>
 
-            {/* Información */}
             <h3 className="font-bold text-lg mb-1 truncate">{p.name}</h3>
             <p className="text-gray-500 text-sm mb-3">Stock: {p.stock}</p>
             
-            {/* Precio y Botón (usando mt-auto para alinear al fondo) */}
             <div className="flex justify-between items-center mt-auto">
               <span className="text-xl font-bold text-blue-600">${p.price}</span>
               <button 
                 onClick={(e) => handleAddToCart(e, p)}
-                className="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded text-sm font-medium transition-colors"
+                disabled={p.stock === 0}
+                className={`px-4 py-2 rounded text-sm font-medium transition-colors ${
+                  p.stock === 0 
+                  ? 'bg-gray-300 cursor-not-allowed' 
+                  : 'bg-green-600 hover:bg-green-700 text-white'
+                }`}
               >
-                Agregar al carrito
+                {p.stock === 0 ? 'Sin Stock' : 'Agregar'}
               </button>
             </div>
           </div>
